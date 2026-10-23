@@ -1,381 +1,152 @@
-using UnityEngine;
-using System.Collections.Generic;
+using System;
 using Core;
+using TMPro;
+using UnityEngine;
 
 namespace UnityLayer
 {
     public class GameController : MonoBehaviour
     {
-        [Header("References")]
-        [SerializeField] private PlayerView playerView;
-        [SerializeField] private GameObject bulletPrefab;
-        [SerializeField] private GameObject asteroidPrefab;
-        [SerializeField] private LaserView laserView;
-        [SerializeField] private GameObject ufoPrefab;
-        [SerializeField] private TMPro.TextMeshProUGUI playerInfoText;
-        [SerializeField] private MainMenu mainMenu;
-        [SerializeField] private GameOverMenu gameOverMenu;
+        private const float ORTHOGRAPHIC_SIZE_TO_HEIGHT = 2f;
 
+        public event Action<int> OnGameOver;
+        public event Action<bool> OnPauseChanged;
 
-        [HideInInspector] public bool isGameRunning = false;
-        public static bool RestartRequested = false;
+        [SerializeField] private PlayerView _playerView;
+        [SerializeField] private InputController _inputController;
+        [SerializeField] private AsteroidSpawner _asteroidSpawner;
+        [SerializeField] private UfoSpawner _ufoSpawner;
+        [SerializeField] private BulletSpawner _bulletSpawner;
+        [SerializeField] private CollisionController _collisionController;
+        [SerializeField] private LaserView _laserView;
+        [SerializeField] private TextMeshProUGUI _playerInfoText;
+        [SerializeField] private float _laserLength = 20f;
+        [SerializeField] private int _largeAsteroidPoints = 20;
+        [SerializeField] private int _mediumAsteroidPoints = 50;
+        [SerializeField] private int _smallAsteroidPoints = 100;
+        [SerializeField] private int _initialAsteroidCount = 3;
+        [SerializeField] private int _fragmentsPerAsteroid = 2;
+        [SerializeField] private float _fragmentSpeedMultiplier = 1.1f;
+        [SerializeField] private GameAudio _gameAudio;
 
+        private WorldBounds _worldBounds;
+        private GameRound _gameRound;
+        private bool _isRunning;
+        private bool _isPaused;
 
-        private PlayerModel player;
-        private List<BulletModel> bullets = new List<BulletModel>();
-        private List<AsteroidModel> asteroids = new List<AsteroidModel>();
-        private List<UfoModel> ufos = new List<UfoModel>();
-
-        private float worldWidth;
-        private float worldHeight;
-        private float asteroidSpawnTimer;
-        private float asteroidSpawnInterval = 3f;
-        private float ufoSpawnTimer;
-        private float ufoSpawnInterval = 10f;
-
-        void Awake()
+        private void Awake()
         {
-            playerView.gameObject.SetActive(false); // в Awake() или Start()
+            Camera mainCamera = Camera.main;
 
-            if (Camera.main == null) Debug.LogError("Main Camera not found!");
-            worldHeight = Camera.main.orthographicSize * 2f;
-            worldWidth = worldHeight * Camera.main.aspect;
+            if (mainCamera == null)
+            {
+                Debug.LogError("Main Camera not found.", this);
+                enabled = false;
+                return;
+            }
 
-            player = new PlayerModel(Vector2.zero, worldWidth, worldHeight);
-            playerView.Init(player);
+            if (_gameAudio == null)
+            {
+                Debug.LogError("GameAudio is not assigned.", this);
+                enabled = false;
+                return;
+            }
+
+            float worldHeight = mainCamera.orthographicSize * ORTHOGRAPHIC_SIZE_TO_HEIGHT;
+            float worldWidth = worldHeight * mainCamera.aspect;
+
+            _worldBounds = new WorldBounds(worldWidth, worldHeight);
+            _asteroidSpawner.Initialize(_worldBounds);
+            _ufoSpawner.Initialize(_worldBounds);
+            _playerView.gameObject.SetActive(false);
+
+            _gameRound = CreateGameRound();
         }
 
-        void Update()
+        private void Update()
         {
-            if (!isGameRunning) return;
+            _inputController.CaptureInput();
 
-            float dt = Time.deltaTime;
-            HandleInput(dt);
+            if (!_isRunning)
+            {
+                return;
+            }
 
-            player.Update(dt);
-            UpdatePlayerUI();
-            UpdateBullets(dt);
-            UpdateAsteroids(dt);
-            CheckBulletAsteroidCollisions();
-            CheckPlayerAsteroidCollisions();
-            UpdateUfos(dt);
-            CheckBulletUfoCollisions();
-            CheckPlayerUfoCollisions();
+            if (_inputController.IsPausePressed)
+            {
+                _isPaused = !_isPaused;
+                OnPauseChanged?.Invoke(_isPaused);
+            }
+
+            if (_isPaused)
+            {
+                return;
+            }
+
+            _gameRound.Update(Time.deltaTime);
+
+            if (_gameRound.IsPlayerDestroyed)
+            {
+                _isRunning = false;
+                _gameAudio.PlayShipExplosion();
+                OnGameOver?.Invoke(_gameRound.Score);
+            }
         }
 
         public void StartGame()
         {
-            isGameRunning = true;
-            playerView.gameObject.SetActive(true);
+            _isPaused = false;
+            OnPauseChanged?.Invoke(false);
 
-            bullets.Clear();
-            asteroids.Clear();
-            ufos.Clear();
-            asteroidSpawnTimer = 0f;
-            ufoSpawnTimer = 0f;
-
-            player = new PlayerModel(Vector2.zero, worldWidth, worldHeight);
-            playerView.Init(player);
-
-            // создаЄм стартовые объекты
-            for (int i = 0; i < 3; i++)
-                SpawnAsteroid();
-
-            SpawnUfo();
+            _gameRound.Begin(new PlayerModel(Vector2.zero, _worldBounds));
+            _isRunning = true;
         }
+
         public void RestartGame()
         {
-            // —брасываем игрока
-            player = new PlayerModel(Vector2.zero, worldWidth, worldHeight);
-            playerView.Init(player);
-            playerView.gameObject.SetActive(true);
-
-            // ќчищаем списки объектов
-            bullets.Clear();
-            asteroids.Clear();
-            ufos.Clear();
-
-            asteroidSpawnTimer = 0f;
-            ufoSpawnTimer = 0f;
-
-            isGameRunning = true;
+            StartGame();
         }
 
-        private void HandleInput(float dt)
+        private GameRound CreateGameRound()
         {
-            if (Input.GetKey(KeyCode.A)) player.Rotate(1f, dt);
-            if (Input.GetKey(KeyCode.D)) player.Rotate(-1f, dt);
-            if (Input.GetKey(KeyCode.W)) player.Thrust(dt);
+            ScoreCalculator scoreCalculator = new ScoreCalculator(
+                _largeAsteroidPoints,
+                _mediumAsteroidPoints,
+                _smallAsteroidPoints);
 
-            if (Input.GetMouseButtonDown(0)) Shoot();
-            if (Input.GetMouseButtonDown(1))
-            {
-                if (player.UseLaser()) ShootLaser();
-            }
+            ActiveBullets bullets = new ActiveBullets(_bulletSpawner);
+            ActiveAsteroids asteroids = new ActiveAsteroids(
+                _asteroidSpawner,
+                _initialAsteroidCount,
+                _fragmentsPerAsteroid,
+                _fragmentSpeedMultiplier);
+            ActiveUfos ufos = new ActiveUfos(_ufoSpawner, _gameAudio);
+
+            LaserWeapon laserWeapon = new LaserWeapon(
+                _laserView,
+                _collisionController,
+                asteroids,
+                ufos,
+                scoreCalculator,
+                _gameAudio,
+                _laserLength);
+
+            PlayerActions playerActions = new PlayerActions(
+                _inputController,
+                bullets,
+                laserWeapon,
+                _gameAudio);
+
+            return new GameRound(
+                _playerView,
+                playerActions,
+                bullets,
+                asteroids,
+                ufos,
+                _collisionController,
+                scoreCalculator,
+                new PlayerInfoPresenter(_playerInfoText),
+                _gameAudio);
         }
-
-        private void Shoot()
-        {
-            BulletModel bullet = player.Shoot();
-            bullets.Add(bullet);
-
-            GameObject go = Instantiate(bulletPrefab);
-            go.GetComponent<BulletView>().Init(bullet);
-        }
-
-        private void ShootLaser()
-        {
-            Vector2 start = player.Position;
-            Vector2 dir = player.Forward;
-            float laserLength = 20f;
-
-            laserView.Fire(start, dir, laserLength);
-
-            List<AsteroidModel> hitAsteroids = new List<AsteroidModel>();
-            foreach (var asteroid in asteroids)
-            {
-                Vector2 toAsteroid = asteroid.Position - start;
-                float proj = Vector2.Dot(toAsteroid, dir);
-                if (proj < 0 || proj > laserLength) continue;
-                float dist = Vector2.Distance(start + dir * proj, asteroid.Position);
-                if (dist <= asteroid.Radius) hitAsteroids.Add(asteroid);
-            }
-
-            foreach (var asteroid in hitAsteroids)
-            {
-                asteroid.Destroy();
-                HandleAsteroidHit(asteroid, true);
-            }
-
-            CheckLaserHitsUfos(start, dir, laserLength);
-        }
-
-        private void UpdateBullets(float dt)
-        {
-            for (int i = bullets.Count - 1; i >= 0; i--)
-            {
-                bullets[i].Update(dt);
-                if (!bullets[i].IsAlive) bullets.RemoveAt(i);
-            }
-        }
-
-        private void CheckBulletAsteroidCollisions()
-        {
-            for (int i = bullets.Count - 1; i >= 0; i--)
-            {
-                BulletModel bullet = bullets[i];
-                for (int j = asteroids.Count - 1; j >= 0; j--)
-                {
-                    AsteroidModel asteroid = asteroids[j];
-                    float dist = Vector2.Distance(bullet.Position, asteroid.Position);
-                    if (dist < bullet.Radius + asteroid.Radius)
-                    {
-                        bullet.Kill();
-                        asteroid.Destroy();
-                        HandleAsteroidHit(asteroid);
-                        bullets.RemoveAt(i);
-                        break;
-                    }
-                }
-            }
-        }
-
-        private void UpdateAsteroids(float dt)
-        {
-            asteroidSpawnTimer += dt;
-            if (asteroidSpawnTimer >= asteroidSpawnInterval)
-            {
-                asteroidSpawnTimer = 0f;
-                SpawnAsteroid();
-            }
-
-            for (int i = asteroids.Count - 1; i >= 0; i--)
-            {
-                asteroids[i].Update(dt);
-                if (!asteroids[i].IsAlive) asteroids.RemoveAt(i);
-            }
-        }
-
-        private void HandleAsteroidHit(AsteroidModel asteroid, bool isLaser = false)
-        {
-            int points = asteroid.Size switch
-            {
-                AsteroidSize.Large => 20,
-                AsteroidSize.Medium => 50,
-                AsteroidSize.Small => 100,
-                _ => 0
-            };
-            player.AddScore(points);
-
-            if (!isLaser)
-            {
-                if (asteroid.Size == AsteroidSize.Large) SpawnFragments(asteroid, AsteroidSize.Medium, 2);
-                else if (asteroid.Size == AsteroidSize.Medium) SpawnFragments(asteroid, AsteroidSize.Small, 2);
-            }
-        }
-
-        private void SpawnAsteroid()
-        {
-            Vector2 spawnPos = GetSpawnPositionOutsideScreen();
-            Vector2 direction = Random.insideUnitCircle.normalized;
-            float speed = Random.Range(0.5f, 1.5f);
-
-            AsteroidModel asteroid = new AsteroidModel(spawnPos, direction * speed, AsteroidSize.Large, worldWidth, worldHeight);
-            asteroids.Add(asteroid);
-
-            GameObject go = Instantiate(asteroidPrefab);
-            go.GetComponent<AsteroidView>().Init(asteroid);
-        }
-
-        private void SpawnFragments(AsteroidModel parent, AsteroidSize newSize, int count)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                Vector2 dir = Random.insideUnitCircle.normalized;
-                float speed = parent.Velocity.magnitude * 1.1f;
-
-                AsteroidModel fragment = new AsteroidModel(parent.Position, dir * speed, newSize, worldWidth, worldHeight);
-                asteroids.Add(fragment);
-
-                GameObject go = Instantiate(asteroidPrefab);
-                go.GetComponent<AsteroidView>().Init(fragment);
-            }
-        }
-
-        private Vector2 GetSpawnPositionOutsideScreen()
-        {
-            float x, y;
-            if (Random.value > 0.5f)
-            {
-                x = Random.value > 0.5f ? -worldWidth / 2f - 1f : worldWidth / 2f + 1f;
-                y = Random.Range(-worldHeight / 2f, worldHeight / 2f);
-            }
-            else
-            {
-                x = Random.Range(-worldWidth / 2f, worldWidth / 2f);
-                y = Random.value > 0.5f ? -worldHeight / 2f - 1f : worldHeight / 2f + 1f;
-            }
-            return new Vector2(x, y);
-        }
-
-        private void CheckPlayerAsteroidCollisions()
-        {
-            foreach (var asteroid in asteroids)
-            {
-                if (Vector2.Distance(player.Position, asteroid.Position) < player.Radius + asteroid.Radius)
-                {
-                    OnPlayerHit();
-                    break;
-                }
-            }
-        }
-
-        private void OnPlayerHit()
-        {
-            if (!isGameRunning)
-                return;
-
-            isGameRunning = false;
-
-            Time.timeScale = 0f;
-
-            if (gameOverMenu != null)
-                gameOverMenu.Show(player.Score);
-        }
-
-
-        private void UpdatePlayerUI()
-        {
-            if (playerInfoText == null) return;
-
-            playerInfoText.text = $"X: {player.Position.x:F2}\nY: {player.Position.y:F2}\nSpeed: {player.Velocity.magnitude:F2}\nScore: {player.Score}\nLaser Charges: {player.LaserCharges}\nLaser Cooldown: {player.LaserCooldown:F1}";
-        }
-
-        // ===== UFO =====
-        private void UpdateUfos(float dt)
-        {
-            ufoSpawnTimer += dt;
-            if (ufoSpawnTimer >= ufoSpawnInterval)
-            {
-                ufoSpawnTimer = 0f;
-                SpawnUfo();
-            }
-
-            for (int i = ufos.Count - 1; i >= 0; i--)
-            {
-                ufos[i].Update(dt, player.Position);
-                if (!ufos[i].IsAlive) ufos.RemoveAt(i);
-            }
-        }
-
-        private void SpawnUfo()
-        {
-            Vector2 spawnPos = GetSpawnPositionOutsideScreen();
-            UfoModel ufo = new UfoModel(spawnPos, worldWidth, worldHeight);
-            ufos.Add(ufo);
-
-            GameObject go = Instantiate(ufoPrefab);
-            go.GetComponent<UfoView>().Init(ufo);
-        }
-
-        private void CheckBulletUfoCollisions()
-        {
-            for (int i = bullets.Count - 1; i >= 0; i--)
-            {
-                BulletModel bullet = bullets[i];
-                for (int j = ufos.Count - 1; j >= 0; j--)
-                {
-                    UfoModel ufo = ufos[j];
-                    if (Vector2.Distance(bullet.Position, ufo.Position) < bullet.Radius + ufo.Radius)
-                    {
-                        bullet.Kill();
-                        ufo.TakeDamage(1);
-                        if (!ufo.IsAlive) ufos.RemoveAt(j);
-                        bullets.RemoveAt(i);
-                        break;
-                    }
-                }
-            }
-        }
-
-        private void CheckPlayerUfoCollisions()
-        {
-            foreach (var ufo in ufos)
-            {
-                if (Vector2.Distance(player.Position, ufo.Position) < player.Radius + ufo.Radius)
-                {
-                    OnPlayerHit();
-                    break;
-                }
-            }
-        }
-
-        private void CheckLaserHitsUfos(Vector2 start, Vector2 dir, float laserLength)
-        {
-            List<UfoModel> hitUfos = new List<UfoModel>();
-
-            foreach (var ufo in ufos)
-            {
-                Vector2 toUfo = ufo.Position - start;
-                float proj = Vector2.Dot(toUfo, dir.normalized);
-
-                Vector2 closestPoint;
-                if (proj < 0) closestPoint = start;
-                else if (proj > laserLength) closestPoint = start + dir.normalized * laserLength;
-                else closestPoint = start + dir.normalized * proj;
-
-                if (Vector2.Distance(closestPoint, ufo.Position) <= ufo.Radius)
-                    hitUfos.Add(ufo);
-            }
-
-            foreach (var ufo in hitUfos)
-            {
-                ufo.Kill();
-                ufos.Remove(ufo);
-            }
-        }
-
-
-
     }
 }

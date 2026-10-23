@@ -4,70 +4,72 @@ namespace Core
 {
     public class UfoModel
     {
+        private const float UFO_SPEED = 3f;
+        private const float UFO_RADIUS = 0.6f;
+        private const int MAXIMUM_HEALTH = 3;
+
+        private readonly WorldBounds _worldBounds;
+
+        private int _health;
+
         public Vector2 Position { get; private set; }
         public Vector2 Velocity { get; private set; }
+        public float Radius { get; }
         public bool IsAlive { get; private set; }
 
-        public float Radius => 0.6f;
-
-        private float worldWidth;
-        private float worldHeight;
-
-        private float speed = 3f;
-
-        private int hp; // здоровье для пуль
-        private int maxHp = 3;
-
-        public UfoModel(Vector2 startPos, float worldWidth, float worldHeight)
+        public UfoModel(Vector2 startPosition, WorldBounds worldBounds)
         {
-            Position = startPos;
+            Position = startPosition;
             Velocity = Vector2.zero;
+            Radius = UFO_RADIUS;
             IsAlive = true;
 
-            this.worldWidth = worldWidth;
-            this.worldHeight = worldHeight;
-
-            hp = maxHp;
+            _worldBounds = worldBounds;
+            _health = MAXIMUM_HEALTH;
         }
 
-        // Простое преследование игрока
-        public void Update(float dt, Vector2 playerPos)
+        public void Update(float deltaTime, Vector2 playerPosition)
         {
-            if (!IsAlive) return;
+            if (!IsAlive)
+            {
+                return;
+            }
 
-            Vector2 direction = (playerPos - Position).normalized;
-            Velocity = direction * speed;
+            Vector2 direction = playerPosition - Position;
 
-            Position += Velocity * dt;
-            WrapPosition();
-        }
+            if (direction.sqrMagnitude > 0f)
+            {
+                Velocity = direction.normalized * UFO_SPEED;
+            }
+            else
+            {
+                Velocity = Vector2.zero;
+            }
 
-        private void WrapPosition()
-        {
-            Vector2 pos = Position;
-
-            if (pos.x > worldWidth / 2f) pos.x = -worldWidth / 2f;
-            else if (pos.x < -worldWidth / 2f) pos.x = worldWidth / 2f;
-
-            if (pos.y > worldHeight / 2f) pos.y = -worldHeight / 2f;
-            else if (pos.y < -worldHeight / 2f) pos.y = worldHeight / 2f;
-
-            Position = pos;
+            Position = _worldBounds.Wrap(Position + Velocity * deltaTime);
         }
 
         public void TakeDamage(int damage)
         {
-            hp -= damage;
-            if (hp <= 0)
+            if (!IsAlive || damage <= 0)
+            {
+                return;
+            }
+
+            _health -= damage;
+
+            if (_health <= 0)
+            {
                 Destroy();
+            }
         }
 
         public void Destroy()
         {
             IsAlive = false;
+            Velocity = Vector2.zero;
         }
 
-        // Метод для мгновенной смерти (например, лазером)
         public void Kill()
         {
             Destroy();

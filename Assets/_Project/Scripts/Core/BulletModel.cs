@@ -4,39 +4,43 @@ namespace Core
 {
     public class BulletModel
     {
+        private const float BULLET_RADIUS = 0.1f;
+        private const float MAXIMUM_LIFETIME = 2f;
+
+        private float _lifetime;
+
         public Vector2 Position { get; private set; }
         public Vector2 Velocity { get; private set; }
+        public float Radius { get; }
         public bool IsAlive { get; private set; }
-
-        private float lifetime;
-        private float maxLifetime = 2f;
-        public float Radius => 0.1f;
-
 
         public BulletModel(Vector2 position, Vector2 direction, float speed)
         {
             Position = position;
             Velocity = direction.normalized * speed;
+            Radius = BULLET_RADIUS;
             IsAlive = true;
-            lifetime = 0f;
         }
 
         public void Update(float deltaTime)
         {
             if (!IsAlive)
+            {
                 return;
+            }
 
             Position += Velocity * deltaTime;
-            lifetime += deltaTime;
+            _lifetime += deltaTime;
 
-            if (lifetime >= maxLifetime)
-                IsAlive = false;
+            if (_lifetime >= MAXIMUM_LIFETIME)
+            {
+                Kill();
+            }
         }
-        
+
         public void Kill()
         {
             IsAlive = false;
         }
-
     }
 }

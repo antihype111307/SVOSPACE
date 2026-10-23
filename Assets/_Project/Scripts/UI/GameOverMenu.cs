@@ -1,33 +1,83 @@
-using UnityEngine;
 using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
 
-public class GameOverMenu : MonoBehaviour
+namespace UnityLayer
 {
-    public GameObject panel;
-    public TextMeshProUGUI scoreText;
-
-    public void Show(int score)
+    public class GameOverMenu : MonoBehaviour
     {
-        panel.SetActive(true);
-        scoreText.text = $"Score: {score}";
-    }
+        private const string SCORE_LABEL = "SCORE: ";
 
-    public void Restart()
-    {
-        Time.timeScale = 1f;
+        [SerializeField] private RectTransform _panel;
+        [SerializeField] private TextMeshProUGUI _scoreText;
+        [SerializeField] private Button _restartButton;
+        [SerializeField] private Button _quitButton;
+        [SerializeField] private GameController _gameController;
 
-        UnityLayer.GameController.RestartRequested = true;
-        UnityEngine.SceneManagement.SceneManager.LoadScene(
-            UnityEngine.SceneManagement.SceneManager.GetActiveScene().name
-        );
-    }
+        private readonly ApplicationQuitter _applicationQuitter = new ApplicationQuitter();
 
-    public void Quit()
-    {
-        Application.Quit();
+        private void Awake()
+        {
+            if (_restartButton != null)
+            {
+                _restartButton.onClick.AddListener(RestartButtonClickedHandler);
+            }
 
-#if UNITY_EDITOR
-        UnityEditor.EditorApplication.isPlaying = false;
-#endif
+            if (_quitButton != null)
+            {
+                _quitButton.onClick.AddListener(QuitButtonClickedHandler);
+            }
+
+            Hide();
+        }
+
+        private void OnDestroy()
+        {
+            if (_restartButton != null)
+            {
+                _restartButton.onClick.RemoveListener(RestartButtonClickedHandler);
+            }
+
+            if (_quitButton != null)
+            {
+                _quitButton.onClick.RemoveListener(QuitButtonClickedHandler);
+            }
+        }
+
+        public void Show(int score)
+        {
+            if (_scoreText != null)
+            {
+                _scoreText.text = $"{SCORE_LABEL}{score}";
+            }
+
+            if (_panel != null)
+            {
+                _panel.gameObject.SetActive(true);
+            }
+        }
+
+        public void Hide()
+        {
+            if (_panel != null)
+            {
+                _panel.gameObject.SetActive(false);
+            }
+        }
+
+        private void RestartButtonClickedHandler()
+        {
+            Hide();
+
+            if (_gameController != null)
+            {
+                _gameController.RestartGame();
+            }
+        }
+
+        private void QuitButtonClickedHandler()
+        {
+            _applicationQuitter.Quit();
+        }
     }
 }

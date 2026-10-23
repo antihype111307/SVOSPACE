@@ -4,69 +4,57 @@ namespace Core
 {
     public class AsteroidModel
     {
+        private const float LARGE_ASTEROID_RADIUS = 0.8f;
+        private const float MEDIUM_ASTEROID_RADIUS = 0.5f;
+        private const float SMALL_ASTEROID_RADIUS = 0.3f;
+
+        private readonly WorldBounds _worldBounds;
+
         public Vector2 Position { get; private set; }
         public Vector2 Velocity { get; private set; }
-        public AsteroidSize Size { get; private set; }
+        public AsteroidSize Size { get; }
+        public float Radius { get; }
         public bool IsAlive { get; private set; }
-
-        private float worldWidth;
-        private float worldHeight;
-
-        public float Radius
-        {
-            get
-            {
-                return Size switch
-                {
-                    AsteroidSize.Large => 0.8f,
-                    AsteroidSize.Medium => 0.5f,
-                    AsteroidSize.Small => 0.3f,
-                    _ => 0.5f
-                };
-            }
-        }
 
         public AsteroidModel(
             Vector2 position,
             Vector2 velocity,
             AsteroidSize size,
-            float worldWidth,
-            float worldHeight)
+            WorldBounds worldBounds)
         {
             Position = position;
             Velocity = velocity;
             Size = size;
+            Radius = GetRadius(size);
             IsAlive = true;
 
-            this.worldWidth = worldWidth;
-            this.worldHeight = worldHeight;
+            _worldBounds = worldBounds;
         }
 
-        public void Update(float dt)
+        public void Update(float deltaTime)
         {
             if (!IsAlive)
+            {
                 return;
+            }
 
-            Position += Velocity * dt;
-            Wrap();
-        }
-
-        private void Wrap()
-        {
-            Vector2 pos = Position;
-
-            if (pos.x > worldWidth / 2f) pos.x = -worldWidth / 2f;
-            else if (pos.x < -worldWidth / 2f) pos.x = worldWidth / 2f;
-
-            if (pos.y > worldHeight / 2f) pos.y = -worldHeight / 2f;
-            else if (pos.y < -worldHeight / 2f) pos.y = worldHeight / 2f;
-
-            Position = pos;
+            Position = _worldBounds.Wrap(Position + Velocity * deltaTime);
         }
 
         public void Destroy()
         {
             IsAlive = false;
+        }
+
+        private float GetRadius(AsteroidSize size)
+        {
+            return size switch
+            {
+                AsteroidSize.Large => LARGE_ASTEROID_RADIUS,
+                AsteroidSize.Medium => MEDIUM_ASTEROID_RADIUS,
+                AsteroidSize.Small => SMALL_ASTEROID_RADIUS,
+                _ => MEDIUM_ASTEROID_RADIUS
+            };
         }
     }
 }

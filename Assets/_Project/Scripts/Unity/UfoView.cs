@@ -1,26 +1,26 @@
-using UnityEngine;
 using Core;
+using UnityEngine;
 
 namespace UnityLayer
 {
     public class UfoView : MonoBehaviour
     {
-        private UfoModel model;
+        private UfoModel _model;
 
-        public void Init(UfoModel ufo)
+        private void Update()
         {
-            model = ufo;
-        }
-
-        void Update()
-        {
-            if (model == null || !model.IsAlive)
+            if (_model == null || !_model.IsAlive)
             {
                 Destroy(gameObject);
                 return;
             }
 
-            transform.position = model.Position;
+            transform.position = _model.Position;
+        }
+
+        public void Init(UfoModel ufo)
+        {
+            _model = ufo;
         }
     }
 }

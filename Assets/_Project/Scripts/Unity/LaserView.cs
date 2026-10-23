@@ -1,59 +1,88 @@
-using UnityEngine;
 using System.Collections;
+using UnityEngine;
 
 namespace UnityLayer
 {
     [RequireComponent(typeof(LineRenderer))]
     public class LaserView : MonoBehaviour
     {
-        [SerializeField] private LineRenderer line;  // назначаем вручную через инспектор
-        [SerializeField] private float lifetime = 0.1f;
+        private const int START_POINT_INDEX = 0;
+        private const int END_POINT_INDEX = 1;
 
-        private Coroutine hideRoutine;
+        [SerializeField] private LineRenderer _line;
+        [SerializeField] private LineRenderer _glowLine;
+        [SerializeField] private float _lifetime = 0.1f;
+        [SerializeField] private float _coreWidth = 0.08f;
+        [SerializeField] private float _glowWidth = 0.3f;
+
+        private Coroutine _hideRoutine;
+        private WaitForSeconds _hideDelay;
 
         private void Awake()
         {
-            if (line == null)
+            if (_line == null)
             {
-                line = GetComponent<LineRenderer>();
+                Debug.LogError("Core LineRenderer is not assigned.", this);
+                enabled = false;
+                return;
             }
 
-            if (line == null)
+            if (_glowLine == null)
             {
-                Debug.LogError("LaserView: LineRenderer not assigned or found on GameObject.");
+                Debug.LogError("Glow LineRenderer is not assigned.", this);
+                enabled = false;
+                return;
             }
 
-            line.enabled = false; // скрываем линию на старте
+            _hideDelay = new WaitForSeconds(_lifetime);
+
+            _line.widthMultiplier = _coreWidth;
+            _glowLine.widthMultiplier = _glowWidth;
+
+            _line.enabled = false;
+            _glowLine.enabled = false;
         }
 
         public void Fire(Vector2 start, Vector2 direction, float length)
         {
-            if (line == null) return;
-
-            Vector3 startPos = new Vector3(start.x, start.y, 0f);
-            Vector3 endPos = new Vector3(start.x + direction.normalized.x * length,
-                                         start.y + direction.normalized.y * length,
-                                         0f);
-
-            line.SetPosition(0, startPos);
-            line.SetPosition(1, endPos);
-
-            line.enabled = true;
-
-            // Если корутина уже работает, останавливаем её
-            if (hideRoutine != null)
+            if (_line == null || _glowLine == null)
             {
-                StopCoroutine(hideRoutine);
+                return;
             }
-            hideRoutine = StartCoroutine(HideAfterDelay());
+
+            Vector2 end = start + direction.normalized * length;
+
+            SetLinePositions(_line, start, end);
+            SetLinePositions(_glowLine, start, end);
+
+            _glowLine.enabled = true;
+            _line.enabled = true;
+
+            if (_hideRoutine != null)
+            {
+                StopCoroutine(_hideRoutine);
+            }
+
+            _hideRoutine = StartCoroutine(HideAfterDelay());
+        }
+
+        private void SetLinePositions(
+            LineRenderer line,
+            Vector2 start,
+            Vector2 end)
+        {
+            line.SetPosition(START_POINT_INDEX, start);
+            line.SetPosition(END_POINT_INDEX, end);
         }
 
         private IEnumerator HideAfterDelay()
         {
-            yield return new WaitForSeconds(lifetime);
-            if (line != null)
-                line.enabled = false;
-            hideRoutine = null;
+            yield return _hideDelay;
+
+            _line.enabled = false;
+            _glowLine.enabled = false;
+
+            _hideRoutine = null;
         }
     }
 }

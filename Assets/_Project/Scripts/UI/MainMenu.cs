@@ -1,72 +1,96 @@
 using UnityEngine;
 using UnityEngine.UI;
-using TMPro;
 
 namespace UnityLayer
 {
     public class MainMenu : MonoBehaviour
     {
-        [Header("UI Panel")]
-        public GameObject menuPanel;          // Panel с кнопками меню
+        [SerializeField] private RectTransform _menuPanel;
+        [SerializeField] private Button _playButton;
+        [SerializeField] private Button _quitButton;
+        [SerializeField] private GameController _gameController;
+        [SerializeField] private GameOverMenu _gameOverMenu;
 
-        [Header("UI Elements")]
-        public TextMeshProUGUI scoreText;     // TMP Text дл€ Game Over и счета
+        private readonly ApplicationQuitter _applicationQuitter = new ApplicationQuitter();
 
-        [Header("Game Controller")]
-        public GameController gameController; // ссылка на GameController
-
-        void Start()
+        private void Awake()
         {
-            if (UnityLayer.GameController.RestartRequested)
+            if (_playButton != null)
             {
-                UnityLayer.GameController.RestartRequested = false;
-
-                // автозапуск игры
-                menuPanel.SetActive(false);
-                gameController.StartGame();
+                _playButton.onClick.AddListener(PlayButtonClickedHandler);
             }
-            else
+
+            if (_quitButton != null)
             {
-                // обычный вход Ч показываем меню
-                menuPanel.SetActive(true);
-                gameController.isGameRunning = false;
+                _quitButton.onClick.AddListener(QuitButtonClickedHandler);
+            }
+
+            if (_gameController != null)
+            {
+                _gameController.OnGameOver += GameOverHandler;
             }
         }
 
-        public void OnPlayButton()
+        private void Start()
         {
-            if (menuPanel != null)
-                menuPanel.SetActive(false);
+            if (_menuPanel != null)
+            {
+                _menuPanel.gameObject.SetActive(true);
+            }
 
-            if (gameController != null)
-                gameController.StartGame();
+            if (_gameOverMenu != null)
+            {
+                _gameOverMenu.Hide();
+            }
         }
 
-        public void OnRestartButton()
+        private void OnDestroy()
         {
-            if (menuPanel != null)
-                menuPanel.SetActive(false);
+            if (_playButton != null)
+            {
+                _playButton.onClick.RemoveListener(PlayButtonClickedHandler);
+            }
 
-            if (gameController != null)
-                gameController.RestartGame();
+            if (_quitButton != null)
+            {
+                _quitButton.onClick.RemoveListener(QuitButtonClickedHandler);
+            }
+
+            if (_gameController != null)
+            {
+                _gameController.OnGameOver -= GameOverHandler;
+            }
         }
 
-        public void OnQuitButton()
+        private void PlayButtonClickedHandler()
         {
-            Application.Quit();
+            if (_menuPanel != null)
+            {
+                _menuPanel.gameObject.SetActive(false);
+            }
 
-#if UNITY_EDITOR
-            UnityEditor.EditorApplication.isPlaying = false;
-#endif
+            if (_gameOverMenu != null)
+            {
+                _gameOverMenu.Hide();
+            }
+
+            if (_gameController != null)
+            {
+                _gameController.StartGame();
+            }
         }
 
-        public void ShowGameOver(int score)
+        private void QuitButtonClickedHandler()
         {
-            if (menuPanel != null)
-                menuPanel.SetActive(true);
+            _applicationQuitter.Quit();
+        }
 
-            if (scoreText != null)
-                scoreText.text = $"Game Over!\nScore: {score}";
+        private void GameOverHandler(int score)
+        {
+            if (_gameOverMenu != null)
+            {
+                _gameOverMenu.Show(score);
+            }
         }
     }
 }

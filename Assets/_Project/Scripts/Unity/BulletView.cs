@@ -1,26 +1,26 @@
-using UnityEngine;
 using Core;
+using UnityEngine;
 
 namespace UnityLayer
 {
     public class BulletView : MonoBehaviour
     {
-        private BulletModel model;
+        private BulletModel _model;
 
-        public void Init(BulletModel bullet)
+        private void Update()
         {
-            model = bullet;
-        }
-
-        void Update()
-        {
-            if (model == null || !model.IsAlive)
+            if (_model == null || !_model.IsAlive)
             {
                 Destroy(gameObject);
                 return;
             }
 
-            transform.position = model.Position;
+            transform.position = _model.Position;
+        }
+
+        public void Init(BulletModel bullet)
+        {
+            _model = bullet;
         }
     }
 }

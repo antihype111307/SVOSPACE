@@ -155,5 +155,5 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: efd0f7e664a2a014ab4b81a37b7d7e8a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::UnityLayer.LaserView
-  line: {fileID: 5797238146398914576}
-  lifetime: 0.1
+  _line: {fileID: 5797238146398914576}
+  _lifetime: 0.1
